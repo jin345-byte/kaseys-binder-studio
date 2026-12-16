@@ -128,6 +128,13 @@ const KBSCatalogLab=(()=>{
   }
 
   function englishCards(){return masterCards.filter(c=>c?.catalog!=='pocket'&&c?.source!=='tcgdex-pocket')}
+  async function englishCatalogReady(){
+    if(englishCards().length<=5000)return false;
+    const meta=await masterGetAll('meta').catch(()=>[]);
+    const sync=meta.find(x=>x?.key==='sync')||null;
+    const progress=meta.find(x=>x?.key==='raw-sync-progress')||null;
+    return Boolean((progress?.completed||sync?.source==='pokemon-tcg-raw-github')&&Number(sync?.setErrors||0)===0);
+  }
 
   function rebuildUnifiedFilters(){
     const sets=new Map();
@@ -221,7 +228,7 @@ const KBSCatalogLab=(()=>{
   const coreBuildMasterLibrary=buildMasterLibrary;
   buildMasterLibrary=async function(){
     if(masterSyncing)return;
-    const englishReady=englishCards().length>5000;
+    const englishReady=await englishCatalogReady();
     if(englishReady&&pocketState.ready){
       await updateLibrarySetupButton().catch(()=>{});
       if(typeof toast==='function')toast('Unified Card Library is already ready.');
@@ -247,7 +254,7 @@ const KBSCatalogLab=(()=>{
     const btn=document.querySelector('#syncMasterLibrary');
     const englishCount=englishCards().length;
     const total=englishCount+pocketCards.length;
-    const englishReady=englishCount>5000;
+    const englishReady=await englishCatalogReady();
     const unifiedReady=englishReady&&pocketState.ready;
     if(label)label.textContent=unifiedReady?'Unified Library Ready':englishReady?'Retry Pocket Catalog':'Build Card Library';
     if(hint){
