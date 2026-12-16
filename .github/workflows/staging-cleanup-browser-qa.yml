@@ -1,0 +1,146 @@
+name: Staging Cleanup Browser QA
+on:
+  push:
+    branches: [staging-ui-auth-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: binder-studio-staging-cleanup-browser-qa
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: staging-ui-auth-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium test tooling
+        run: |
+          npm install --no-save playwright@1.55.0
+          npx playwright install chromium
+      - name: Test current staging with candidate branch JavaScript
+        shell: bash
+        run: |
+          node <<'JS'
+          const {chromium}=require('playwright');
+          const path=require('path');
+          const STAGING='https://kaseys-binder-studio-staging.jin345.workers.dev';
+          const replacements=[
+            ['**/app.js*','public/app.js'],
+            ['**/features/cards-lab.js*','public/features/cards-lab.js'],
+            ['**/features/catalog-lab.js*','public/features/catalog-lab.js'],
+            ['**/features/prebuilt-catalog-bootstrap.js*','public/features/prebuilt-catalog-bootstrap.js'],
+            ['**/features/art-search-lab.js*','public/features/art-search-lab.js']
+          ];
+          (async()=>{
+            const browser=await chromium.launch({headless:true});
+            const context=await browser.newContext({viewport:{width:1440,height:1100},serviceWorkers:'block'});
+            const page=await context.newPage();
+            const pageErrors=[];
+            page.on('pageerror',e=>pageErrors.push(e.message));
+            for(const [pattern,file] of replacements){
+              await page.route(pattern,route=>route.fulfill({path:path.resolve(file),contentType:'application/javascript; charset=utf-8'}));
+            }
+            await page.goto(STAGING+'/?cleanupqa='+Date.now(),{waitUntil:'networkidle',timeout:90000});
+            const manifestResponse=await page.request.get(STAGING+'/catalog/manifest.json?qa='+Date.now());
+            if(!manifestResponse.ok())throw new Error('Unified catalog manifest unavailable');
+            const manifest=await manifestResponse.json();
+            await page.waitForFunction(v=>{
+              const all=window.KBSCatalogCards||[];
+              return localStorage.getItem('kbsPrebuiltCatalogVersion')===v&&all.length>=20000&&all.some(c=>c.catalog==='pocket');
+            },manifest.version,{timeout:120000});
+            const catalog=await page.evaluate(()=>({
+              total:(window.KBSCatalogCards||[]).length,
+              pocket:(window.KBSCatalogCards||[]).filter(c=>c.catalog==='pocket').length,
+              english:(window.KBSCatalogCards||[]).filter(c=>c.catalog!=='pocket').length,
+              pocketSets:[...document.querySelectorAll('#setFilter option')].filter(o=>o.value.startsWith('pocket:')).length,
+              pocketArtists:new Set((window.KBSCatalogCards||[]).filter(c=>c.catalog==='pocket').map(c=>c.illustrator).filter(Boolean)).size,
+              catalogDropdown:!!document.querySelector('#catalogFilter')
+            }));
+            if(catalog.total!==manifest.cards||catalog.pocket<manifest.pocket||catalog.english<manifest.english||catalog.pocketSets<5||catalog.catalogDropdown)throw new Error('Unified catalog integrity '+JSON.stringify(catalog));
+            console.log('UNIFIED_CATALOG_PASS',JSON.stringify(catalog));
+
+            await page.fill('#subject','Eevee');
+            await page.click('#searchBtn');
+            await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item.is-pocket-card').length>0,null,{timeout:20000});
+            const mixed=await page.evaluate(()=>({total:document.querySelectorAll('#cards .card-item').length,pocket:document.querySelectorAll('#cards .card-item.is-pocket-card').length,badges:document.querySelectorAll('#cards .pocket-source-badge').length}));
+            if(mixed.total<1||mixed.pocket<1||mixed.badges<1)throw new Error('Mixed Eevee search failed '+JSON.stringify(mixed));
+            const pocketSet=await page.evaluate(()=>{const c=(window.KBSCatalogCards||[]).find(x=>x.catalog==='pocket'&&String(x.name||'').toLowerCase().includes('eevee'));return c?.setId||'';});
+            if(!pocketSet)throw new Error('No Pocket Eevee card found in unified index');
+            await page.selectOption('#setFilter',pocketSet);
+            await page.click('#searchBtn');
+            await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
+            const setSearch=await page.evaluate(()=>({value:document.querySelector('#setFilter').value,ids:[...document.querySelectorAll('#cards .card-item')].map(x=>x.dataset.id)}));
+            if(!setSearch.value.startsWith('pocket:')||!setSearch.ids.length||setSearch.ids.some(id=>!id.startsWith('pocket:')))throw new Error('Pocket Set filter failed '+JSON.stringify(setSearch));
+            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&String(c.name||'').toLowerCase().includes('eevee')&&c.illustrator)||{}).illustrator||'');
+            if(pocketArtist){
+              await page.selectOption('#setFilter','');
+              await page.selectOption('#artistFilter',pocketArtist);
+              await page.click('#searchBtn');
+              await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
+              const artistCount=await page.locator('#cards .card-item').count();
+              if(!artistCount)throw new Error('Pocket Artist filter returned no cards');
+            }
+            console.log('UNIFIED_SEARCH_PASS',JSON.stringify({mixed,setSearch,pocketArtist}));
+
+            await page.selectOption('#setFilter','');
+            await page.selectOption('#artistFilter','');
+            await page.fill('#subject','Eevee');
+            await page.click('#searchBtn');
+            await page.click('#libraryArtworkTab');
+            await page.waitForFunction(()=>{
+              const imgs=[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')];
+              return imgs.length>=20&&imgs.filter(i=>i.complete&&i.naturalWidth>0&&i.naturalHeight>0).length>=15;
+            },null,{timeout:90000});
+            const art=await page.evaluate(()=>({
+              count:Number(document.querySelector('#autoArtworkCount')?.textContent||0),
+              cards:document.querySelectorAll('#autoArtworkResults .auto-art-card').length,
+              loaded:[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')].filter(i=>i.complete&&i.naturalWidth>0).length,
+              fan:[...document.querySelectorAll('#autoArtworkResults .auto-art-source')].filter(x=>/fan art/i.test(x.textContent)).length,
+              sample:[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')].slice(0,4).map(i=>({src:i.currentSrc||i.src,w:i.naturalWidth,h:i.naturalHeight}))
+            }));
+            if(art.cards<20||art.fan<18||art.loaded<15)throw new Error('Fan-art images did not render '+JSON.stringify(art));
+            const before=art.cards;
+            await page.click('#autoArtworkLoadMore');
+            await page.waitForFunction(n=>document.querySelectorAll('#autoArtworkResults .auto-art-card').length>=n+20,before,{timeout:30000});
+            const expanded=await page.evaluate(()=>({cards:document.querySelectorAll('#autoArtworkResults .auto-art-card').length,loaded:[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')].filter(i=>i.complete&&i.naturalWidth>0).length}));
+            if(expanded.cards<before+20||expanded.loaded<expanded.cards-5)throw new Error('Artwork More failed '+JSON.stringify(expanded));
+            const trayBefore=await page.locator('#arts .item').count();
+            await page.locator('#autoArtworkResults .auto-art-add').first().click();
+            await page.waitForFunction(n=>document.querySelectorAll('#arts .item').length>n,trayBefore,{timeout:10000});
+            const tray=await page.locator('#arts .item').last().locator('img').evaluate(i=>({src:i.currentSrc||i.src,w:i.naturalWidth,h:i.naturalHeight,complete:i.complete}));
+            if(!tray.complete||tray.w<100||tray.h<100)throw new Error('Added artwork did not render in tray '+JSON.stringify(tray));
+            console.log('ARTWORK_PASS',JSON.stringify({art,expanded,tray}));
+
+            await page.click('#libraryCardsTab');
+            await page.locator('#cards .card-item .card-info').first().click();
+            await page.waitForFunction(()=>document.querySelector('#cardDetailsDrawer')?.classList.contains('open'),null,{timeout:5000});
+            await page.click('#cardDetailsClose');
+            await page.selectOption('#layout','2x2');
+            if(!(await page.locator('#grid').getAttribute('class')).includes('l2x2'))throw new Error('2x2 layout failed');
+            await page.selectOption('#layout','4x3');
+            if(!(await page.locator('#grid').getAttribute('class')).includes('l4x3'))throw new Error('4x3 layout failed');
+            await page.selectOption('#layout','3x3');
+            await page.evaluate(()=>{window.prompt=()=> 'Cleanup QA Binder';});
+            await page.click('#openBinders');
+            await page.click('#newBinder');
+            await page.waitForFunction(()=>document.querySelector('#binderList')?.textContent.includes('Cleanup QA Binder'),null,{timeout:10000});
+            await page.click('#newPage');
+            await page.waitForFunction(()=>document.querySelector('#pageBrowser')?.textContent.includes('Page 2'),null,{timeout:10000});
+            await page.click('#closeBinders');
+            const mobile=await context.newPage();
+            await mobile.setViewportSize({width:390,height:844});
+            await mobile.goto(STAGING+'/?mobileqa='+Date.now(),{waitUntil:'networkidle',timeout:90000});
+            await mobile.waitForTimeout(500);
+            await mobile.click('#mobileLabBottomNav [data-mobile-lab="art"]');
+            const mobileState=await mobile.evaluate(()=>({art:document.querySelector('.library')?.dataset.libraryTab,nav:document.querySelector('.mobile-lab-bottom-nav .active')?.dataset.mobileLab,width:document.documentElement.scrollWidth,viewport:innerWidth}));
+            if(mobileState.art!=='artwork'||mobileState.nav!=='art'||mobileState.width>mobileState.viewport+2)throw new Error('Mobile browser navigation/overflow failed '+JSON.stringify(mobileState));
+            if(pageErrors.length)throw new Error('Page errors: '+pageErrors.join(' | '));
+            console.log('FEATURE_SANITY_PASS',JSON.stringify({catalog,mixed,setSearch,art,expanded,tray,mobileState}));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
