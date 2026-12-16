@@ -50,7 +50,10 @@
       const u=new URL(raw);
       if(u.origin===location.origin&&u.pathname==='/api/art-image')return u.href;
       const host=u.hostname.toLowerCase();
-      if(host==='cdn.donmai.us'||host==='safebooru.org'||host==='raw.githubusercontent.com'||host==='cdn.artofpkm.com')return `${location.origin}/api/art-image?url=${encodeURIComponent(u.href)}`;
+      // Safebooru image tags are browser-loadable directly (no CORS fetch is used).
+      // Keep those URLs direct; the Worker proxy is reserved for providers that need it.
+      if(host==='safebooru.org'||host.endsWith('.safebooru.org')||host==='raw.githubusercontent.com')return u.href;
+      if(host==='cdn.donmai.us'||host==='donmai.us'||host.endsWith('.donmai.us')||host==='cdn.artofpkm.com')return `${location.origin}/api/art-image?url=${encodeURIComponent(u.href)}`;
       return u.href;
     }catch{return raw}
   }
@@ -131,7 +134,13 @@
     grid.innerHTML=rows.map((a,i)=>`<article class="auto-art-card" data-auto-art="${i}"><button class="auto-art-pick" type="button" title="Add this artwork"><span class="auto-art-image"><img data-art-img src="${html(a.thumb||a.url)}" data-fallback-src="${html(a.url)}" loading="eager" decoding="async" alt="${html(a.title)}"><span class="auto-art-source">${html(a.source)}</span></span></button><strong>${html(a.title)}</strong><small>${html(a.artist||a.source)}</small><button class="btn auto-art-add" type="button">Add</button></article>`).join('');
     grid._rows=rows;
     grid.querySelectorAll('img[data-art-img]').forEach(img=>{
-      img.addEventListener('error',()=>{const fallback=img.dataset.fallbackSrc||'';if(fallback&&img.src!==fallback){img.src=fallback;return}img.classList.add('image-unavailable');},{once:true});
+      img.onerror=()=>{
+        const fallback=img.dataset.fallbackSrc||'';
+        if(fallback&&img.src!==fallback){img.src=fallback;return;}
+        img.classList.add('image-unavailable');
+        img.closest('.auto-art-card')?.classList.add('image-unavailable-card');
+      };
+      if(img.complete&&img.naturalWidth===0)queueMicrotask(()=>img.onerror?.());
     });
     if(activeTab==='artwork')wakeArtworkImages();
   }
