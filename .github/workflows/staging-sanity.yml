@@ -116,7 +116,7 @@ jobs:
             }));
             if(mixedSearch.total<1||mixedSearch.pocket<1||mixedSearch.badges<1)throw new Error('Eevee did not return mixed English + Pocket cards '+JSON.stringify(mixedSearch));
 
-            const pocketSet=await page.evaluate(()=>[...document.querySelectorAll('#setFilter option')].find(o=>o.value.startsWith('pocket:'))?.value||'');
+            const pocketSet=await page.evaluate(()=>{const c=(window.KBSCatalogCards||[]).find(x=>x.catalog==='pocket'&&String(x.name||'').toLowerCase().includes('eevee'));return c?.setId||[...document.querySelectorAll('#setFilter option')].find(o=>o.value.startsWith('pocket:'))?.value||'';});
             if(!pocketSet)throw new Error('No Pocket set option in unified Set dropdown');
             await page.selectOption('#setFilter',pocketSet);
             await page.click('#searchBtn');
@@ -128,7 +128,7 @@ jobs:
             }));
             if(!pocketSetSearch.set.startsWith('pocket:')||!pocketSetSearch.ids.length||pocketSetSearch.pocket!==pocketSetSearch.ids.length)throw new Error('Pocket Set dropdown filter failed '+JSON.stringify(pocketSetSearch));
 
-            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&c.illustrator)||{}).illustrator||'');
+            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&String(c.name||'').toLowerCase().includes('eevee')&&c.illustrator)||(window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&c.illustrator)||{}).illustrator||'');
             if(pocketArtist){
               await page.selectOption('#setFilter','');
               await page.selectOption('#artistFilter',pocketArtist);
