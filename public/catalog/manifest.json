@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "version": "319e2d4222ec",
-  "contentHash": "319e2d4222eceb82b4b54be3e6feeb8e601f1d8cb6cf04f2573500195229c93c",
-  "generatedAt": "2026-12-16T01:11:02.421Z",
+  "version": "759a493ecadc",
+  "contentHash": "759a493ecadc0b915217fb6d10e574783ad11444e6eb2a0329a8c69c8b35dfe4",
+  "generatedAt": "2026-12-16T01:18:09.600Z",
   "cards": 23256,
   "english": 20776,
   "pocket": 2480,
@@ -12,7 +12,7 @@
     {
       "file": "cards-001.json",
       "count": 4000,
-      "sha256": "3f05bb7ec1968282c677dc78e4dde77380bdd4486bcca5a922fa2e5972fa7b10"
+      "sha256": "3c3e5a63b077060364cd271578d691514d03f0ebdf593ffaa8e7fe52216f956a"
     },
     {
       "file": "cards-002.json",
