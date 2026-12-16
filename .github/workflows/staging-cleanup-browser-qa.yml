@@ -70,7 +70,9 @@ jobs:
               catalogDropdown:!!document.querySelector('#catalogFilter')
             }));
             if(catalog.total!==manifest.cards||catalog.pocket<manifest.pocket||catalog.english<manifest.english||catalog.pocketSets<5||catalog.pocketArtists<1||catalog.catalogDropdown)throw new Error('Unified catalog integrity '+JSON.stringify(catalog));
-            console.log('UNIFIED_CATALOG_PASS',JSON.stringify(catalog));
+            await page.waitForFunction(()=>document.querySelector('#libraryBuildLabel')?.textContent==='Unified Library Ready'&&document.querySelector('#syncMasterLibrary')?.disabled,null,{timeout:20000});
+            const buildState=await page.evaluate(()=>({label:document.querySelector('#libraryBuildLabel')?.textContent||'',disabled:!!document.querySelector('#syncMasterLibrary')?.disabled}));
+            console.log('UNIFIED_CATALOG_PASS',JSON.stringify({catalog,buildState}));
 
             await page.fill('#subject','Eevee');
             await page.click('#searchBtn');
