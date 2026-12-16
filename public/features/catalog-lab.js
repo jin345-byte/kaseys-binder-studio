@@ -4,6 +4,7 @@ const KBSCatalogLab=(()=>{
   const DB_VERSION=1;
   const POCKET_SERIES='https://api.tcgdex.net/v2/en/series/tcgp';
   const SET_BASE='https://api.tcgdex.net/v2/en/sets/';
+  const CARD_BASE='https://api.tcgdex.net/v2/en/cards/';
 
   let db=null,pocketCards=[],buildPromise=null,pocketState={ready:false,count:0,error:''};
   globalThis.KBSCatalogCards=[];
@@ -77,7 +78,7 @@ const KBSCatalogLab=(()=>{
       rarity:c.rarity||'',
       supertype:c.category||c.type||'',
       subtypes:[],
-      pokedexNumbers:[],
+      pokedexNumbers:Array.isArray(c.dexId)?c.dexId:[],
       imageHigh:imgs[0]||'',
       imageLow:imgs[1]||imgs[0]||'',
       imageFallbacks:imgs,
@@ -86,9 +87,26 @@ const KBSCatalogLab=(()=>{
     });
   }
 
+  async function mapPocketLimit(items,limit,fn){
+    const out=new Array(items.length);let nextIndex=0;
+    await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+      while(nextIndex<items.length){const i=nextIndex++;out[i]=await fn(items[i],i);}
+    }));
+    return out;
+  }
   async function fetchPocketSet(setBrief){
     const detail=await fetchJsonWithRetry(SET_BASE+encodeURIComponent(setBrief.id),{retries:4,baseDelay:650});
-    return (Array.isArray(detail?.cards)?detail.cards:[]).map(c=>normalizePocket(c,setBrief,detail));
+    const briefs=Array.isArray(detail?.cards)?detail.cards:[];
+    let detailFailures=0;
+    const cards=await mapPocketLimit(briefs,8,async card=>{
+      if(!card?.id)return card;
+      try{
+        const full=await fetchJsonWithRetry(CARD_BASE+encodeURIComponent(card.id),{retries:3,baseDelay:450});
+        return {...card,...full};
+      }catch(e){detailFailures++;return card;}
+    });
+    if(detailFailures)console.warn(`Pocket ${setBrief.id}: ${detailFailures} card detail records could not be enriched`);
+    return cards.map(c=>normalizePocket(c,setBrief,detail));
   }
 
   async function buildPocket(){
