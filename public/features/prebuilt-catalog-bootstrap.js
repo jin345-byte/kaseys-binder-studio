@@ -15,14 +15,14 @@
   function openDb(name,version,upgrade){
     return new Promise((resolve,reject)=>{const r=indexedDB.open(name,version);r.onupgradeneeded=()=>upgrade?.(r.result,r.transaction);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(new Error(`${name} database is blocked by another open tab`));});
   }
-  async function replaceMaster(rows,version){
+  async function replaceMaster(rows,version,totalSets=0){
     const db=await openDb(MASTER_DB,MASTER_VERSION,(d,tx)=>{
       let s;if(!d.objectStoreNames.contains('cards'))s=d.createObjectStore('cards',{keyPath:'id'});else s=tx.objectStore('cards');
       const ensure=(n,k)=>{if(!s.indexNames.contains(n))s.createIndex(n,k,{unique:false})};
       ensure('nameLower','nameLower');ensure('setId','setId');ensure('illustratorLower','illustratorLower');ensure('language','language');ensure('sourceKey','sourceKey');ensure('namePrefix','namePrefix');ensure('pokedexKey','pokedexKey');
       if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'key'});
     });
-    await new Promise((res,rej)=>{const tx=db.transaction(['cards','meta'],'readwrite'),cards=tx.objectStore('cards'),meta=tx.objectStore('meta');cards.clear();rows.forEach(x=>cards.put(x));meta.put({key:'raw-sync-progress',completed:true,nextIndex:999999,prebuilt:true,version,updatedAt:Date.now()});tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});
+    await new Promise((res,rej)=>{const tx=db.transaction(['cards','meta'],'readwrite'),cards=tx.objectStore('cards'),meta=tx.objectStore('meta');cards.clear();meta.clear();rows.forEach(x=>cards.put(x));const now=Date.now();meta.put({key:'raw-sync-progress',completed:true,nextIndex:0,totalSets:Number(totalSets)||0,prebuilt:true,version,updatedAt:now});meta.put({key:'sync',source:'pokemon-tcg-raw-github',count:rows.length,setErrors:0,totalSets:Number(totalSets)||0,prebuilt:true,updatedAt:now});tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});
     db.close();
   }
   async function replacePocket(rows,version){
@@ -91,7 +91,7 @@
       const english=all.filter(x=>x?.catalog!=='pocket'),pocket=all.filter(x=>x?.catalog==='pocket');
       if(english.length<15000||pocket.length<500)throw new Error('Catalog data looked incomplete');
       progress(manifest.chunks.length,manifest.chunks.length,'Installing card library…');
-      await Promise.all([replaceMaster(english,manifest.version),replacePocket(pocket,manifest.version)]);
+      await Promise.all([replaceMaster(english,manifest.version,manifest.sets),replacePocket(pocket,manifest.version)]);
       localStorage.setItem(VERSION_KEY,manifest.version);
       progress(1,1,`Unified Library Ready · ${all.length.toLocaleString()} cards`,true);
 
