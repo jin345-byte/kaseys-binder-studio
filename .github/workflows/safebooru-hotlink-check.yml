@@ -65,12 +65,13 @@ jobs:
             if(expanded.cards<before+20||expanded.loaded<expanded.cards-5)throw new Error('Load More did not render its additional images: '+JSON.stringify(expanded));
 
             const trayBefore=await page.locator('#arts .item').count();
-            await page.locator('#autoArtworkResults .auto-art-add').first().click();
+            const fanArtAdd=page.locator('#autoArtworkResults .auto-art-card').filter({hasText:'Safebooru fan art'}).first().locator('.auto-art-add');
+            await fanArtAdd.click();
             await page.waitForFunction(n=>document.querySelectorAll('#arts .item').length>n,trayBefore,{timeout:10000});
             await page.waitForFunction(()=>{const i=document.querySelector('#arts .item:last-child img');return i&&i.complete&&i.naturalWidth>0&&i.naturalHeight>0;},null,{timeout:30000});
             const tray=await page.locator('#arts .item').last().locator('img').evaluate(i=>({src:i.currentSrc||i.src,w:i.naturalWidth,h:i.naturalHeight,complete:i.complete}));
             console.log('ART_TRAY_IMAGE',JSON.stringify(tray));
-            if(!tray.complete||tray.w<100||tray.h<100)throw new Error('Added fan-art image did not render in the Art Tray: '+JSON.stringify(tray));
+            if(!tray.complete||tray.w<100||tray.h<100||!tray.src.includes('safebooru.org'))throw new Error('Added fan-art image did not render in the Art Tray: '+JSON.stringify(tray));
             if(pageErrors.length)throw new Error(pageErrors.join(' | '));
             console.log('SAFEBOORU_BROWSER_PASS',JSON.stringify({first,expanded,tray,failedRequests:failedRequests.length}));
             await browser.close();
