@@ -30,18 +30,61 @@
     await new Promise((res,rej)=>{const tx=db.transaction(['cards','meta'],'readwrite'),cards=tx.objectStore('cards'),meta=tx.objectStore('meta');cards.clear();rows.forEach(x=>cards.put(x));meta.put({key:'build:pocket',count:rows.length,completed:true,prebuilt:true,version,updatedAt:Date.now(),setErrors:0});tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error);});
     db.close();
   }
-  async function fetchJson(url){const r=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});if(!r.ok)throw new Error(`Catalog HTTP ${r.status}`);return r.json();}
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  async function fetchJson(url,{retries=3}={}){
+    let lastError=null;
+    for(let attempt=0;attempt<=retries;attempt++){
+      try{
+        const r=await fetch(url,{cache:'no-store',headers:{Accept:'application/json'}});
+        if(!r.ok){
+          const error=new Error(`Catalog HTTP ${r.status}`);
+          if(r.status!==429&&r.status<500)throw error;
+          lastError=error;
+        }else{
+          const body=await r.text();
+          if(!body.trim()||body.trimStart().startsWith('<'))throw new Error('Catalog endpoint returned HTML instead of JSON');
+          return JSON.parse(body);
+        }
+      }catch(e){lastError=e;}
+      if(attempt<retries)await sleep(Math.min(500*Math.pow(2,attempt),5000));
+    }
+    throw lastError||new Error('Catalog request failed');
+  }
+  async function countCards(name,version){
+    let db;
+    try{
+      db=await openDb(name,version);
+      if(!db.objectStoreNames.contains('cards'))return 0;
+      return await new Promise((resolve,reject)=>{
+        const tx=db.transaction('cards','readonly'),req=tx.objectStore('cards').count();
+        req.onsuccess=()=>resolve(Number(req.result)||0);
+        req.onerror=()=>reject(req.error||new Error('Could not count catalog records'));
+      });
+    }catch{return 0}
+    finally{db?.close?.()}
+  }
   async function boot(){
     try{
       progress(0,1,'Checking card library…');
       const manifest=await fetchJson(`${MANIFEST}?t=${Date.now()}`);
       if(!manifest?.version||!Array.isArray(manifest.chunks)||!manifest.chunks.length)throw new Error('Catalog manifest was invalid');
       const local=localStorage.getItem(VERSION_KEY)||'';
-      if(local===manifest.version){progress(1,1,`Unified Library Ready · ${Number(manifest.cards||0).toLocaleString()} cards`,true);sessionStorage.removeItem(RELOAD_KEY);return;}
+      if(local===manifest.version){
+        const [englishCount,pocketCount]=await Promise.all([
+          countCards(MASTER_DB,MASTER_VERSION),
+          countCards(POCKET_DB,POCKET_VERSION)
+        ]);
+        if(englishCount>=Number(manifest.english||0)&&pocketCount>=Number(manifest.pocket||0)){
+          progress(1,1,`Unified Library Ready · ${Number(manifest.cards||0).toLocaleString()} cards`,true);
+          sessionStorage.removeItem(RELOAD_KEY);
+          return;
+        }
+        console.warn('Catalog version marker exists but one local catalog is incomplete; rebuilding both sources.',{englishCount,pocketCount,expectedEnglish:manifest.english,expectedPocket:manifest.pocket});
+      }
 
       progress(0,manifest.chunks.length,`Downloading unified library · 0/${manifest.chunks.length}`);
       const results=new Array(manifest.chunks.length);let next=0,done=0;
-      const workers=Array.from({length:Math.min(4,manifest.chunks.length)},async()=>{while(next<manifest.chunks.length){const i=next++,entry=manifest.chunks[i];results[i]=await fetchJson(`/catalog/${entry.file}?v=${encodeURIComponent(manifest.version)}`);done++;progress(done,manifest.chunks.length,`Downloading unified library · ${done}/${manifest.chunks.length}`);}});
+      const workers=Array.from({length:Math.min(3,manifest.chunks.length)},async()=>{while(next<manifest.chunks.length){const i=next++,entry=manifest.chunks[i];const rows=await fetchJson(`/catalog/${entry.file}?v=${encodeURIComponent(manifest.version)}`);if(!Array.isArray(rows)||rows.length!==Number(entry.count))throw new Error(`Catalog chunk ${entry.file} failed its row-count check`);results[i]=rows;done++;progress(done,manifest.chunks.length,`Downloading unified library · ${done}/${manifest.chunks.length}`);}});
       await Promise.all(workers);
       const all=results.flat();
       if(all.length!==manifest.cards)throw new Error(`Catalog count mismatch (${all.length}/${manifest.cards})`);
