@@ -84,15 +84,15 @@ jobs:
             await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
             const setSearch=await page.evaluate(()=>({value:document.querySelector('#setFilter').value,ids:[...document.querySelectorAll('#cards .card-item')].map(x=>x.dataset.id)}));
             if(!setSearch.value.startsWith('pocket:')||!setSearch.ids.length||setSearch.ids.some(id=>!id.startsWith('pocket:')))throw new Error('Pocket Set filter failed '+JSON.stringify(setSearch));
-            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&String(c.name||'').toLowerCase().includes('eevee')&&c.illustrator)||{}).illustrator||'');
-            if(pocketArtist){
-              await page.selectOption('#setFilter','');
-              await page.selectOption('#artistFilter',pocketArtist);
-              await page.click('#searchBtn');
-              await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
-              const artistCount=await page.locator('#cards .card-item').count();
-              if(!artistCount)throw new Error('Pocket Artist filter returned no cards');
-            }
+            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&c.illustrator)||{}).illustrator||'');
+            if(!pocketArtist)throw new Error('Pocket illustrator metadata was not included in the unified index');
+            await page.selectOption('#setFilter','');
+            await page.fill('#subject','');
+            await page.selectOption('#artistFilter',pocketArtist);
+            await page.click('#searchBtn');
+            await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item.is-pocket-card').length>0,null,{timeout:10000});
+            const artistCount=await page.locator('#cards .card-item.is-pocket-card').count();
+            if(!artistCount)throw new Error('Pocket Artist filter returned no Pocket cards');
             console.log('UNIFIED_SEARCH_PASS',JSON.stringify({mixed,setSearch,pocketArtist}));
 
             await page.selectOption('#setFilter','');
