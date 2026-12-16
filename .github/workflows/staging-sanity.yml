@@ -88,6 +88,61 @@ jobs:
             const version=(await page.locator('#versionLink').textContent()||'').trim();
             if(version!=='v2.9.0 STAGING')throw new Error('Wrong version '+version);
 
+            // A fresh browser must install both catalogs from the same prebuilt snapshot.
+            const manifestResponse=await page.request.get(STAGING+'/catalog/manifest.json?qa='+Date.now());
+            if(!manifestResponse.ok())throw new Error('Unified catalog manifest unavailable');
+            const manifest=await manifestResponse.json();
+            await page.waitForFunction(v=>{
+              const all=window.KBSCatalogCards||[];
+              return localStorage.getItem('kbsPrebuiltCatalogVersion')===v&&all.length>=20000&&all.some(c=>c.catalog==='pocket');
+            },manifest.version,{timeout:120000});
+            const catalog=await page.evaluate(()=>({
+              total:(window.KBSCatalogCards||[]).length,
+              pocket:(window.KBSCatalogCards||[]).filter(c=>c.catalog==='pocket').length,
+              english:(window.KBSCatalogCards||[]).filter(c=>c.catalog!=='pocket').length,
+              pocketSets:[...document.querySelectorAll('#setFilter option')].filter(o=>o.value.startsWith('pocket:')).length,
+              pocketArtists:new Set((window.KBSCatalogCards||[]).filter(c=>c.catalog==='pocket').map(c=>c.illustrator).filter(Boolean)).size,
+              catalogDropdown:!!document.querySelector('#catalogFilter')
+            }));
+            if(catalog.total!==manifest.cards||catalog.pocket<manifest.pocket||catalog.english<manifest.english||catalog.pocketSets<5||catalog.catalogDropdown)throw new Error('Unified catalog integrity '+JSON.stringify(catalog));
+
+            await page.fill('#subject','Eevee');
+            await page.click('#searchBtn');
+            await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:15000});
+            const mixedSearch=await page.evaluate(()=>({
+              total:document.querySelectorAll('#cards .card-item').length,
+              pocket:document.querySelectorAll('#cards .card-item.is-pocket-card').length,
+              badges:document.querySelectorAll('#cards .pocket-source-badge').length
+            }));
+            if(mixedSearch.total<1||mixedSearch.pocket<1||mixedSearch.badges<1)throw new Error('Eevee did not return mixed English + Pocket cards '+JSON.stringify(mixedSearch));
+
+            const pocketSet=await page.evaluate(()=>[...document.querySelectorAll('#setFilter option')].find(o=>o.value.startsWith('pocket:'))?.value||'');
+            if(!pocketSet)throw new Error('No Pocket set option in unified Set dropdown');
+            await page.selectOption('#setFilter',pocketSet);
+            await page.click('#searchBtn');
+            await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
+            const pocketSetSearch=await page.evaluate(()=>({
+              set:document.querySelector('#setFilter')?.value||'',
+              ids:[...document.querySelectorAll('#cards .card-item')].map(x=>x.dataset.id),
+              pocket:document.querySelectorAll('#cards .card-item.is-pocket-card').length
+            }));
+            if(!pocketSetSearch.set.startsWith('pocket:')||!pocketSetSearch.ids.length||pocketSetSearch.pocket!==pocketSetSearch.ids.length)throw new Error('Pocket Set dropdown filter failed '+JSON.stringify(pocketSetSearch));
+
+            const pocketArtist=await page.evaluate(()=>((window.KBSCatalogCards||[]).find(c=>c.catalog==='pocket'&&c.illustrator)||{}).illustrator||'');
+            if(pocketArtist){
+              await page.selectOption('#setFilter','');
+              await page.selectOption('#artistFilter',pocketArtist);
+              await page.click('#searchBtn');
+              await page.waitForFunction(()=>document.querySelectorAll('#cards .card-item').length>0,null,{timeout:10000});
+              const artistSearch=await page.evaluate(()=>({artist:document.querySelector('#artistFilter')?.value||'',count:document.querySelectorAll('#cards .card-item').length}));
+              if(!artistSearch.count)throw new Error('Pocket Artist dropdown filter failed '+JSON.stringify(artistSearch));
+            }
+
+            await page.selectOption('#setFilter','');
+            await page.selectOption('#artistFilter','');
+            await page.fill('#subject','');
+            await page.click('#searchBtn');
+
             const owners=await page.evaluate(()=>({congrats:document.querySelectorAll('#guidedTourCongrats').length,cloud:document.querySelectorAll('#cloudAccountBtn').length,cloudDebug:!!KBSCloudSyncDebug,dataSafety:!!KBSDataSafety,heightSync:!!KBSArtworkHeightSync,finishScripts:[...document.scripts].filter(s=>s.src.includes('guided-tour-finish.js')).length,step16Scripts:[...document.scripts].filter(s=>s.src.includes('guided-tour-step16-fix.js')).length}));
             if(owners.congrats!==1||owners.cloud!==1||!owners.cloudDebug||!owners.dataSafety||!owners.heightSync||owners.finishScripts!==1||owners.step16Scripts!==1)throw new Error('Runtime owner regression '+JSON.stringify(owners));
 
@@ -120,7 +175,7 @@ jobs:
             const cfgData=await cfg.json();if(cfgData.syncVersion!==2)throw new Error('syncVersion '+cfgData.syncVersion);
             const meta=await page.request.get(STAGING+'/api/sync?meta=1');if(meta.status()!==401)throw new Error('Expected sync meta 401, got '+meta.status());
             if(errors.length)throw new Error(errors.join(' | '));
-            console.log('PHASE123_BROWSER_PASS',JSON.stringify({version,owners,syncCore,art,appearance,congrats,syncVersion:cfgData.syncVersion}));
+            console.log('PHASE123_BROWSER_PASS',JSON.stringify({version,catalog,mixedSearch,pocketSetSearch,owners,syncCore,art,appearance,congrats,syncVersion:cfgData.syncVersion}));
             await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
