@@ -126,6 +126,7 @@ function masterOpen(){
 function masterStore(name,mode='readonly'){return masterDb.transaction(name,mode).objectStore(name)}
 function masterGetAll(name){return new Promise((res,rej)=>{const r=masterStore(name).getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error)})}
 function masterPut(name,value){return new Promise((res,rej)=>{const r=masterStore(name,'readwrite').put(value);r.onsuccess=()=>res(value);r.onerror=()=>rej(r.error)})}
+function masterDeleteMeta(key){return new Promise((res,rej)=>{const r=masterStore('meta','readwrite').delete(key);r.onsuccess=()=>res(true);r.onerror=()=>rej(r.error)})}
 function setMasterStatus(title,meta=''){const a=document.querySelector('#masterLibraryStatus');if(a)a.textContent=title}
 
 function computeMasterHealth(){
@@ -354,7 +355,7 @@ async function updateLibrarySetupButton(){
     const meta=await masterGetAll('meta').catch(()=>[]);
     syncMeta=meta.find(x=>x?.key==='sync')||null;
     progressMeta=meta.find(x=>x?.key==='raw-sync-progress')||null;
-    ready=Boolean((progressMeta?.completed||syncMeta?.source==='pokemon-tcg-raw-github')&&count>5000);
+    ready=Boolean((progressMeta?.completed||syncMeta?.source==='pokemon-tcg-raw-github')&&count>5000&&Number(syncMeta?.setErrors||0)===0);
   }catch{}
 
   btn.classList.toggle('needs-build',!ready);
@@ -439,6 +440,7 @@ async function buildMasterLibrary(){
         const rawCards=await fetchRawJson(url,{retries:4,baseDelay:650});
         const rows=(Array.isArray(rawCards)?rawCards:[]).filter(c=>c?.id).map(c=>rawSetCardToRow(c,set));
         await upsertMasterRows(rows);
+        await masterDeleteMeta(`raw-set-error:${set.id}`).catch(()=>{});
         cachedThisRun+=rows.length;
       }catch(e){
         console.warn('Raw set download failed',set.id,e);
