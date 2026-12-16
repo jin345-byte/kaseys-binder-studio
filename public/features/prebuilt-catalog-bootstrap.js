@@ -53,8 +53,17 @@
   async function countCards(name,version){
     let db;
     try{
-      db=await openDb(name,version);
-      if(!db.objectStoreNames.contains('cards'))return 0;
+      const upgrade=name===MASTER_DB
+        ?(d,tx)=>{
+          let cards;if(!d.objectStoreNames.contains('cards'))cards=d.createObjectStore('cards',{keyPath:'id'});else cards=tx.objectStore('cards');
+          for(const [index,key] of [['nameLower','nameLower'],['setId','setId'],['illustratorLower','illustratorLower'],['language','language'],['sourceKey','sourceKey'],['namePrefix','namePrefix'],['pokedexKey','pokedexKey']])if(!cards.indexNames.contains(index))cards.createIndex(index,key,{unique:false});
+          if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'key'});
+        }
+        :(d)=>{
+          if(!d.objectStoreNames.contains('cards')){const cards=d.createObjectStore('cards',{keyPath:'id'});cards.createIndex('catalog','catalog',{unique:false});cards.createIndex('setId','setId',{unique:false});cards.createIndex('nameLower','nameLower',{unique:false});}
+          if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'key'});
+        };
+      db=await openDb(name,version,upgrade);
       return await new Promise((resolve,reject)=>{
         const tx=db.transaction('cards','readonly'),req=tx.objectStore('cards').count();
         req.onsuccess=()=>resolve(Number(req.result)||0);
