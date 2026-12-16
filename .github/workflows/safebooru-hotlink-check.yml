@@ -1,6 +1,8 @@
 name: Safebooru Artwork Browser Check
 on:
-  push:
+  workflow_run:
+    workflows: ["Deploy Staging"]
+    types: [completed]
     branches: [staging-ui-auth-test]
   workflow_dispatch:
 permissions:
@@ -10,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'staging-ui-auth-test')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/setup-node@v4
