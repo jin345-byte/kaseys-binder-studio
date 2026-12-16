@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "version": "ed358d31fd52",
-  "contentHash": "ed358d31fd52de8f2677c5956645b1532b05eb75afb6df18309f70875115381e",
-  "generatedAt": "2026-09-03T18:15:51.660Z",
-  "cards": 22924,
-  "english": 20444,
+  "version": "319e2d4222ec",
+  "contentHash": "319e2d4222eceb82b4b54be3e6feeb8e601f1d8cb6cf04f2573500195229c93c",
+  "generatedAt": "2026-12-16T01:11:02.421Z",
+  "cards": 23256,
+  "english": 20776,
   "pocket": 2480,
-  "sets": 189,
+  "sets": 192,
   "chunkSize": 4000,
   "chunks": [
     {
@@ -22,22 +22,22 @@
     {
       "file": "cards-003.json",
       "count": 4000,
-      "sha256": "d481f2786cf8ba433981ae61380c204857b9796b9e032f279933f1195e87e845"
+      "sha256": "fe86fd2b9bf65b1e125ee4ea63700025bbe404a082d63e095033d6259d809152"
     },
     {
       "file": "cards-004.json",
       "count": 4000,
-      "sha256": "87fd07fbac053d8b69aa767eac15770caf68d711faf179575b2f67c927c8a6fe"
+      "sha256": "2a60831971b7d455977bcc39824c070db8a4320b2b4fa0bdc0cad1aecaa153ff"
     },
     {
       "file": "cards-005.json",
       "count": 4000,
-      "sha256": "07ee9f2388519445e265281dc8129f359949c73eee2e8429746ac20d0f262d0c"
+      "sha256": "462ebf6b8493f1d1984977357fa1008d2d1a7984da4b9fd25a7886ff1adb9be4"
     },
     {
       "file": "cards-006.json",
-      "count": 2924,
-      "sha256": "3485bce0b5ea996701be6ca118a7a5af345cc80073f1fb25d8f04c30d377a8a5"
+      "count": 3256,
+      "sha256": "045923cb1fa84b9d696def16e7cd376c0e3bd09ae2829e02249ce11cc38add59"
     }
   ]
 }
