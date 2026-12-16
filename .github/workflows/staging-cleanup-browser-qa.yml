@@ -35,9 +35,10 @@ jobs:
           worker=pathlib.Path('src/staging-worker.js').read_text(encoding='utf-8')
           assert '/api/art-search' not in worker and 'art-search-proxy' not in worker
           assert "url.pathname==='/api/art-feed'" in worker and "url.pathname==='/api/art-image'" in worker
-          assert not pathlib.Path('public/sw.js').exists()
+          sw=pathlib.Path('public/sw.js').read_text(encoding='utf-8')
+          assert 'self.registration.unregister()' in sw and "addEventListener('fetch'" not in sw
           assert not pathlib.Path('public/features/art-search-proxy.js').exists()
-          print('STATIC ARCHITECTURE PASS',len(ids),'unique ids')
+          print('STATIC ARCHITECTURE PASS',len(ids),'unique ids; service worker self-disables')
           PY
           git fetch origin backup/staging-before-full-cleanup-2026-12-15
           for f in src/worker.js src/staging-worker.js wrangler.jsonc wrangler.staging.jsonc migrations/0001_auth_sync.sql public/features/cloud-sync.js public/index.html; do
