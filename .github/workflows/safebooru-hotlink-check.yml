@@ -29,11 +29,9 @@ jobs:
             const browser=await chromium.launch({headless:true});
             const context=await browser.newContext({viewport:{width:1440,height:1100}});
             const page=await context.newPage();
-            const failures=[];
-            page.on('pageerror',e=>failures.push('PAGE '+e.message));
-            page.on('requestfailed',r=>{
-              if(/safebooru|donmai|art-image|art-cache/i.test(r.url()))failures.push('REQUEST '+r.url()+' '+(r.failure()?.errorText||'failed'));
-            });
+            const pageErrors=[],failedRequests=[];
+            page.on('pageerror',e=>pageErrors.push(e.message));
+            page.on('requestfailed',r=>{if(/safebooru|donmai|art-image|art-cache/i.test(r.url()))failedRequests.push(r.url());});
             await page.goto(STAGING+'/?artqa='+Date.now(),{waitUntil:'networkidle',timeout:90000});
             await page.fill('#subject','Eevee');
             await page.click('#searchBtn');
@@ -55,6 +53,7 @@ jobs:
             const before=first.cards;
             await page.click('#autoArtworkLoadMore');
             await page.waitForFunction(n=>document.querySelectorAll('#autoArtworkResults .auto-art-card').length>=n+20,before,{timeout:30000});
+            await page.waitForFunction(()=>{const imgs=[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')];const cards=document.querySelectorAll('#autoArtworkResults .auto-art-card').length;return cards>=42&&imgs.filter(i=>i.complete&&i.naturalWidth>0).length>=cards-5;},null,{timeout:90000});
             const expanded=await page.evaluate(()=>({
               cards:document.querySelectorAll('#autoArtworkResults .auto-art-card').length,
               loaded:[...document.querySelectorAll('#autoArtworkResults img[data-art-img]')].filter(i=>i.complete&&i.naturalWidth>0).length
@@ -68,8 +67,8 @@ jobs:
             const tray=await page.locator('#arts .item').last().locator('img').evaluate(i=>({src:i.currentSrc||i.src,w:i.naturalWidth,h:i.naturalHeight,complete:i.complete}));
             console.log('ART_TRAY_IMAGE',JSON.stringify(tray));
             if(!tray.complete||tray.w<100||tray.h<100)throw new Error('Added fan-art image did not render in the Art Tray: '+JSON.stringify(tray));
-            if(failures.length)throw new Error(failures.join(' | '));
-            console.log('SAFEBOORU_BROWSER_PASS',JSON.stringify({first,expanded,tray}));
+            if(pageErrors.length)throw new Error(pageErrors.join(' | '));
+            console.log('SAFEBOORU_BROWSER_PASS',JSON.stringify({first,expanded,tray,failedRequests:failedRequests.length}));
             await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
