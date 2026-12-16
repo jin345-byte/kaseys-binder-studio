@@ -15,9 +15,39 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: staging-ui-auth-test
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Static syntax, architecture, and protected-file audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in public/app.js public/features/cards-lab.js public/features/catalog-lab.js public/features/art-search-lab.js public/features/binder-lab.js public/features/mobile-lab.js public/features/cloud-sync.js public/features/data-safety.js public/features/prebuilt-catalog-bootstrap.js public/features/staging-fetch-shim.js public/features/staging-polish.js public/features/artwork-height-sync.js public/features/staging-v287.js public/features/help-lab.js public/features/guided-tour-auto-library.js public/features/guided-tour-finish.js public/features/guided-tour-step16-fix.js src/worker.js src/staging-worker.js scripts/build-unified-catalog.mjs; do node --check "$f"; done
+          python - <<'PY'
+          import re,pathlib
+          html=pathlib.Path('public/index.html').read_text(encoding='utf-8')
+          ids=re.findall(r'\bid=["\']([^"\']+)["\']',html)
+          dup=sorted({x for x in ids if ids.count(x)>1})
+          assert not dup, f'duplicate HTML ids: {dup}'
+          assert 'serviceWorker.register' not in html
+          assert 'art-search-proxy' not in html
+          worker=pathlib.Path('src/staging-worker.js').read_text(encoding='utf-8')
+          assert '/api/art-search' not in worker and 'art-search-proxy' not in worker
+          assert "url.pathname==='/api/art-feed'" in worker and "url.pathname==='/api/art-image'" in worker
+          assert not pathlib.Path('public/sw.js').exists()
+          assert not pathlib.Path('public/features/art-search-proxy.js').exists()
+          print('STATIC ARCHITECTURE PASS',len(ids),'unique ids')
+          PY
+          git fetch origin backup/staging-before-full-cleanup-2026-12-15
+          for f in src/worker.js src/staging-worker.js wrangler.jsonc wrangler.staging.jsonc migrations/0001_auth_sync.sql public/features/cloud-sync.js public/index.html; do
+            if ! git diff --quiet origin/backup/staging-before-full-cleanup-2026-12-15 HEAD -- "$f"; then
+              echo "Protected auth/sync/deployment file changed: $f"
+              exit 1
+            fi
+          done
+          echo 'PROTECTED AUTH/SYNC FILES UNCHANGED'
+      
       - name: Install Chromium test tooling
         run: |
           npm install --no-save playwright@1.55.0
