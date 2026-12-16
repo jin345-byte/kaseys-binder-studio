@@ -97,24 +97,31 @@ const KBSCatalogLab=(()=>{
       const series=await fetchJsonWithRetry(POCKET_SERIES,{retries:4,baseDelay:700});
       const sets=Array.isArray(series?.sets)?series.sets:[];
       if(!sets.length)throw new Error('Pocket set catalog was empty');
+      const cached=await getAllPocket().catch(()=>[]);
       const chunks=new Array(sets.length);let next=0,done=0,failed=0;
       const workers=Array.from({length:Math.min(3,sets.length)},async()=>{
         while(next<sets.length){
-          const i=next++;
-          try{chunks[i]=await fetchPocketSet(sets[i]);}
-          catch(e){failed++;chunks[i]=[];console.warn('Pocket set skipped',sets[i]?.id,e?.message||e);}
+          const i=next++,set=sets[i];
+          try{chunks[i]=await fetchPocketSet(set);}
+          catch(e){
+            failed++;
+            const cachedSetId=`pocket:${set?.id||''}`;
+            chunks[i]=cached.filter(c=>c.setId===cachedSetId);
+            console.warn('Pocket set refresh failed; preserving cached cards',set?.id,e?.message||e);
+          }
           done++;
           setMasterStatus(`Adding TCG Pocket… ${done}/${sets.length} sets`,`${masterCards.length.toLocaleString()} English cards cached`);
           const health=document.querySelector('#masterLibraryHealth');
-          if(health)health.textContent=`Unified library · Pocket ${done}/${sets.length} sets${failed?` · ${failed} skipped`:''}`;
+          if(health)health.textContent=`Unified library · Pocket ${done}/${sets.length} sets${failed?` · ${failed} refresh failures`:''}`;
         }
       });
       await Promise.all(workers);
       const rows=chunks.flat().filter(Boolean);
       if(!rows.length)throw new Error('Pocket catalog is temporarily unavailable');
       await replacePocket(rows);
-      await put('meta',{key:'build:pocket',count:rows.length,completed:true,setErrors:failed,updatedAt:Date.now()});
-      pocketState={ready:true,count:rows.length,error:''};
+      const error=failed?`${failed} Pocket set${failed===1?'':'s'} could not refresh; previously cached cards were retained where available.`:'';
+      await put('meta',{key:'build:pocket',count:rows.length,completed:failed===0,setErrors:failed,updatedAt:Date.now()});
+      pocketState={ready:failed===0,count:rows.length,error};
       return rows;
     })().finally(()=>{buildPromise=null});
     return buildPromise;
@@ -169,7 +176,12 @@ const KBSCatalogLab=(()=>{
     await openDb();
     pocketCards=await getAllPocket().catch(()=>[]);
     const meta=await getMeta('build:pocket').catch(()=>null);
-    pocketState={ready:Boolean(meta?.completed&&pocketCards.length),count:pocketCards.length,error:''};
+    const setErrors=Number(meta?.setErrors||0);
+    pocketState={
+      ready:Boolean(meta?.completed&&setErrors===0&&pocketCards.length),
+      count:pocketCards.length,
+      error:setErrors?`${setErrors} Pocket set${setErrors===1?'':'s'} need a refresh.`:''
+    };
     mergePocketIntoMaster();
   }
 
@@ -208,12 +220,21 @@ const KBSCatalogLab=(()=>{
 
   const coreBuildMasterLibrary=buildMasterLibrary;
   buildMasterLibrary=async function(){
-    await coreBuildMasterLibrary();
-    try{await buildPocket();}
-    catch(e){
-      pocketState={ready:false,count:pocketCards.length,error:e?.message||String(e)};
-      console.warn('Pocket catalog build deferred:',pocketState.error);
-      // Pocket outages are non-fatal; English remains usable and no global error banner is raised.
+    if(masterSyncing)return;
+    const englishReady=englishCards().length>5000;
+    if(englishReady&&pocketState.ready){
+      await updateLibrarySetupButton().catch(()=>{});
+      if(typeof toast==='function')toast('Unified Card Library is already ready.');
+      return;
+    }
+    // If English is already complete but Pocket is missing/partial, repair only Pocket.
+    if(!englishReady)await coreBuildMasterLibrary();
+    if(!pocketState.ready){
+      try{await buildPocket();}
+      catch(e){
+        pocketState={ready:false,count:pocketCards.length,error:e?.message||String(e)};
+        console.warn('Pocket catalog build deferred:',pocketState.error);
+      }
     }
     if(pocketCards.length)mergePocketIntoMaster();
     await updateLibrarySetupButton().catch(()=>{});
@@ -223,15 +244,18 @@ const KBSCatalogLab=(()=>{
   updateLibrarySetupButton=async function(){
     await coreUpdateButton.apply(this,arguments);
     const label=document.querySelector('#libraryBuildLabel'),hint=document.querySelector('#libraryBuildHint');
+    const btn=document.querySelector('#syncMasterLibrary');
     const englishCount=englishCards().length;
     const total=englishCount+pocketCards.length;
     const englishReady=englishCount>5000;
-    if(label)label.textContent=englishReady&&pocketState.ready?'Unified Library Ready':'Build Card Library';
+    const unifiedReady=englishReady&&pocketState.ready;
+    if(label)label.textContent=unifiedReady?'Unified Library Ready':englishReady?'Retry Pocket Catalog':'Build Card Library';
     if(hint){
-      if(englishReady&&pocketState.ready)hint.textContent=`${total.toLocaleString()} cards · English + Pocket`;
-      else if(englishReady&&pocketState.error)hint.textContent='English ready · Pocket retry available';
+      if(unifiedReady)hint.textContent=`${total.toLocaleString()} cards · English + Pocket · one unified search`;
+      else if(englishReady&&pocketState.error)hint.textContent=`English ready · Pocket needs retry · ${pocketState.error}`;
       else hint.textContent=`English ${englishCount.toLocaleString()} · Pocket ${pocketCards.length.toLocaleString()}`;
     }
+    if(btn)btn.disabled=unifiedReady||masterSyncing;
   };
 
   globalThis.KBSIsPocketSet=id=>String(id||'').startsWith('pocket:');
