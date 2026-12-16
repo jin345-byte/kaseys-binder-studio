@@ -19,15 +19,21 @@ const KBSCardLab=(()=>{
     if(!img||!c)return;
     const list=[c.imageHigh,c.imageLow,...(c.imageFallbacks||[])]
       .filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i);
-    const removePocketTile=()=>{
-      if(c.catalog!=='pocket')return false;
-      const tile=img.closest('[data-id]')||img.closest('.card');
-      if(tile)tile.remove();
-      return true;
+    const markUnavailable=()=>{
+      img.onerror=null;
+      img.classList.add('image-unavailable');
+      img.removeAttribute('src');
+      img.closest('.card-image-wrap')?.classList.add('image-unavailable-wrap');
     };
-    if(!list.length){if(!removePocketTile())img.classList.add('image-unavailable');return;}
-    let i=Math.max(0,list.indexOf(img.getAttribute('src')));
-    img.onerror=()=>{i++;if(i<list.length){img.src=list[i];return}img.onerror=null;if(!removePocketTile())img.classList.add('image-unavailable');};
+    if(!list.length){markUnavailable();return;}
+    let i=Math.max(0,list.indexOf(img.currentSrc||img.getAttribute('src')));
+    img.onerror=()=>{
+      i++;
+      if(i<list.length){img.src=list[i];return;}
+      markUnavailable();
+    };
+    // The first request can fail before this enhancer attaches its handler.
+    if(img.complete&&img.naturalWidth===0)queueMicrotask(()=>img.onerror?.());
   }
 
   function enhanceCards(){
@@ -66,7 +72,7 @@ const KBSCardLab=(()=>{
     hideHover();
     const drawer=document.querySelector('#cardDetailsDrawer'),body=document.querySelector('#cardDetailsBody'),title=document.querySelector('#cardDetailsTitle');
     title.textContent=c.name||'Card details';
-    const isEnglish=c.catalog!=='pocket'&&(c.catalog||'en')==='en';
+    const isEnglish=c.catalog!=='pocket';
     const setId=c.setId||c.rawSetId||'';
     body.innerHTML=`<div class="card-details-hero"><img id="detailCardImage" src="${esc(c.imageHigh||c.imageLow||'')}"><div class="card-details-copy"><h3>${esc(c.name)}</h3><div class="detail-set-brand">${isEnglish&&setId?`<img id="detailSetSymbol" src="https://images.pokemontcg.io/${encodeURIComponent(setId)}/symbol.png">`:''}<span><strong>${esc(c.setName||setId||'Unknown set')}</strong><small>${esc(c.series||'')}</small></span></div><div class="card-details-actions"><button class="btn" id="detailSelect">Select card</button></div></div></div><div class="card-details-meta"><div class="detail-chip"><small>Catalog</small><strong>${esc(c.catalogLabel||sourceLabel(c.source))}</strong></div><div class="detail-chip"><small>Image source</small><strong>${esc(c.imageSource||'Catalog image')}</strong></div><div class="detail-chip"><small>Card number</small><strong>${esc(c.localId||'Unknown')}</strong></div><div class="detail-chip"><small>Rarity</small><strong>${esc(c.rarity||'Not listed')}</strong></div><div class="detail-chip"><small>Illustrator</small><strong>${esc(c.illustrator||c.artist||'Not listed')}</strong></div><div class="detail-chip"><small>Release</small><strong>${esc(c.releaseDate||'Not listed')}</strong></div><div class="detail-chip"><small>Type</small><strong>${esc([c.supertype,...(c.subtypes||[])].filter(Boolean).join(' · ')||'Card')}</strong></div></div>`;
     drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');
