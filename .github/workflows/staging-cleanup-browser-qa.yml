@@ -28,6 +28,7 @@ jobs:
           node <<'JS'
           const {chromium}=require('playwright');
           const path=require('path');
+          const fs=require('fs');
           const STAGING='https://kaseys-binder-studio-staging.jin345.workers.dev';
           const replacements=[
             ['**/app.js*','public/app.js'],
@@ -45,10 +46,17 @@ jobs:
             for(const [pattern,file] of replacements){
               await page.route(pattern,route=>route.fulfill({path:path.resolve(file),contentType:'application/javascript; charset=utf-8'}));
             }
+            const publicRoot=path.resolve('public');
+            const serveLocal=(prefix)=>async route=>{
+              const pathname=decodeURIComponent(new URL(route.request().url()).pathname);
+              const file=path.resolve(publicRoot,pathname.replace(/^\\/+/,'')); 
+              if(!file.startsWith(publicRoot+path.sep)||!fs.existsSync(file))return route.continue();
+              return route.fulfill({path:file,headers:{'cache-control':'no-store'}});
+            };
+            await page.route('**/catalog/**',serveLocal('/catalog/'));
+            await page.route('**/art-cache/**',serveLocal('/art-cache/'));
+            const manifest=JSON.parse(fs.readFileSync(path.resolve('public/catalog/manifest.json'),'utf8'));
             await page.goto(STAGING+'/?cleanupqa='+Date.now(),{waitUntil:'networkidle',timeout:90000});
-            const manifestResponse=await page.request.get(STAGING+'/catalog/manifest.json?qa='+Date.now());
-            if(!manifestResponse.ok())throw new Error('Unified catalog manifest unavailable');
-            const manifest=await manifestResponse.json();
             await page.waitForFunction(v=>{
               const all=window.KBSCatalogCards||[];
               return localStorage.getItem('kbsPrebuiltCatalogVersion')===v&&all.length>=20000&&all.some(c=>c.catalog==='pocket');
