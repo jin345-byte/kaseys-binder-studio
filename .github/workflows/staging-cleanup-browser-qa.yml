@@ -49,7 +49,7 @@ jobs:
             const publicRoot=path.resolve('public');
             const serveLocal=(prefix)=>async route=>{
               const pathname=decodeURIComponent(new URL(route.request().url()).pathname);
-              const file=path.resolve(publicRoot,pathname.replace(/^\\/+/,'')); 
+              const file=path.resolve(publicRoot,pathname.replace(/^\/+/,'')); 
               if(!file.startsWith(publicRoot+path.sep)||!fs.existsSync(file))return route.continue();
               return route.fulfill({path:file,headers:{'cache-control':'no-store'}});
             };
