@@ -1004,6 +1004,8 @@ window.addEventListener('error',e=>{
 });
 window.addEventListener('unhandledrejection',e=>{
   const reason=e?.reason;
+  // Search supersession and tab changes intentionally abort in-flight fetches.
+  if(reason?.name==='AbortError'){e.preventDefault();return;}
   showRuntimeError(reason?.message||String(reason||'Unhandled promise rejection'));
 });
 document.querySelector('#runtimeErrorDismiss')?.addEventListener('click',()=>{
