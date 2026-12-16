@@ -82,7 +82,11 @@ jobs:
             if(rows.length!==c.count)throw new Error('Chunk count mismatch '+c.file);
             total+=rows.length;
           }
-          if(total!==m.cards)throw new Error(`Manifest total mismatch ${total}/${m.cards}`);\n          const all=m.chunks.flatMap(c=>JSON.parse(fs.readFileSync('public/catalog/'+c.file,'utf8')));\n          const pocketArtists=new Set(all.filter(x=>x.catalog==='pocket').map(x=>x.illustrator).filter(Boolean));\n          if(!pocketArtists.size)throw new Error('Pocket illustrator metadata missing from unified catalog');\n          console.log(`POCKET_ARTISTS ${pocketArtists.size}`);
+          if(total!==m.cards)throw new Error(`Manifest total mismatch ${total}/${m.cards}`);
+          const all=m.chunks.flatMap(c=>JSON.parse(fs.readFileSync('public/catalog/'+c.file,'utf8')));
+          const pocketArtists=new Set(all.filter(x=>x.catalog==='pocket').map(x=>x.illustrator).filter(Boolean));
+          if(!pocketArtists.size)throw new Error('Pocket illustrator metadata missing from unified catalog');
+          console.log(`POCKET_ARTISTS ${pocketArtists.size}`);
           console.log(`VALID ${m.cards} cards · ${m.chunks.length} chunks · ${m.version}`);
           JS
 
