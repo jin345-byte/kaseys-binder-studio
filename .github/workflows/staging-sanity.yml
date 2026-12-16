@@ -104,7 +104,7 @@ jobs:
               pocketArtists:new Set((window.KBSCatalogCards||[]).filter(c=>c.catalog==='pocket').map(c=>c.illustrator).filter(Boolean)).size,
               catalogDropdown:!!document.querySelector('#catalogFilter')
             }));
-            if(catalog.total!==manifest.cards||catalog.pocket<manifest.pocket||catalog.english<manifest.english||catalog.pocketSets<5||catalog.catalogDropdown)throw new Error('Unified catalog integrity '+JSON.stringify(catalog));
+            if(catalog.total!==manifest.cards||catalog.pocket<manifest.pocket||catalog.english<manifest.english||catalog.pocketSets<5||catalog.pocketArtists<1||catalog.catalogDropdown)throw new Error('Unified catalog integrity '+JSON.stringify(catalog));
 
             await page.fill('#subject','Eevee');
             await page.click('#searchBtn');
