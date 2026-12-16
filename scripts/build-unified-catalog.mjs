@@ -8,6 +8,7 @@ const RESULT=path.join(ROOT,'catalog-build-result.json');
 const RAW='https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master';
 const POCKET_SERIES='https://api.tcgdex.net/v2/en/series/tcgp';
 const POCKET_SET='https://api.tcgdex.net/v2/en/sets/';
+const POCKET_CARD='https://api.tcgdex.net/v2/en/cards/';
 const CHUNK_SIZE=4000;
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -52,7 +53,7 @@ function pocketRow(c,setBrief,detail){
   return searchKeys({
     id:`pocket:${c.id}`,primaryId:c.id,tcgdexId:c.id,sourceKey:`pocket:${c.id}`,language:'en',catalog:'pocket',catalogLabel:'TCG Pocket',source:'tcgdex-pocket',
     name:c.name||'Unknown card',originalName:c.name||'',localId:String(c.localId??''),setId:`pocket:${rawSet}`,rawSetId:`pocket:${rawSet}`,setName:`TCG Pocket · ${displaySet}`,series:'Pokémon TCG Pocket',releaseDate:detail?.releaseDate||'',
-    illustrator:c.illustrator||'',artist:c.illustrator||'',rarity:c.rarity||'',supertype:c.category||c.type||'',subtypes:[],pokedexNumbers:[],imageHigh:imgs[0]||'',imageLow:imgs[1]||imgs[0]||'',imageFallbacks:imgs,imageSource:'TCGdex Pocket',kind:'card'
+    illustrator:c.illustrator||'',artist:c.illustrator||'',rarity:c.rarity||'',supertype:c.category||c.type||'',subtypes:[],pokedexNumbers:Array.isArray(c.dexId)?c.dexId:[],imageHigh:imgs[0]||'',imageLow:imgs[1]||imgs[0]||'',imageFallbacks:imgs,imageSource:'TCGdex Pocket',kind:'card'
   });
 }
 
@@ -81,11 +82,21 @@ async function buildPocket(){
   const sets=Array.isArray(series?.sets)?series.sets:[];
   if(sets.length<5)throw new Error(`Pocket set catalog looked incomplete (${sets.length})`);
   let done=0;
-  const chunks=await mapLimit(sets,5,async set=>{
+  let detailFailures=0;
+  const chunks=await mapLimit(sets,3,async set=>{
     const detail=await fetchJson(POCKET_SET+encodeURIComponent(set.id));
-    done++;console.log(`Pocket sets ${done}/${sets.length}`);
-    return (Array.isArray(detail?.cards)?detail.cards:[]).map(c=>pocketRow(c,set,detail));
+    const briefs=Array.isArray(detail?.cards)?detail.cards:[];
+    const cards=await mapLimit(briefs,8,async card=>{
+      if(!card?.id)return card;
+      try{
+        const full=await fetchJson(POCKET_CARD+encodeURIComponent(card.id),{retries:3,delay:450});
+        return {...card,...full};
+      }catch(e){detailFailures++;return card;}
+    });
+    done++;console.log(`Pocket sets ${done}/${sets.length} · ${cards.filter(c=>c?.illustrator).length} illustrator records`);
+    return cards.map(c=>pocketRow(c,set,detail));
   });
+  if(detailFailures)console.warn(`Pocket card detail enrichment missed ${detailFailures} records; those cards remain searchable without artist metadata.`);
   return chunks.flat();
 }
 
