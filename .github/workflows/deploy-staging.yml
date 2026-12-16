@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: binder-studio-staging
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy:
